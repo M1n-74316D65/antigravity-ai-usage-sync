@@ -67,14 +67,22 @@ def config_dir() -> pathlib.Path:
 
 
 def load_config(path: Optional[pathlib.Path] = None) -> Dict[str, Any]:
-    cfg_path = path or (config_dir() / "config.json")
-    if not cfg_path.is_file():
-        return {}
-    try:
-        data = json.loads(cfg_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+    candidates: List[pathlib.Path] = []
+    if path is not None:
+        candidates.append(path)
+    candidates.append(config_dir() / "config.json")
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        candidates.append(pathlib.Path(appdata) / "ai-usage-tracker" / "config.json")
+
+    for cfg_path in candidates:
+        if cfg_path.is_file():
+            try:
+                data = json.loads(cfg_path.read_text(encoding="utf-8"))
+                return data if isinstance(data, dict) else {}
+            except (OSError, json.JSONDecodeError):
+                continue
+    return {}
 
 
 def load_token(token_file: Optional[pathlib.Path] = None) -> Optional[str]:
@@ -116,13 +124,44 @@ def load_state() -> Dict[str, Any]:
         return {}
 
 
-def save_state(state: Dict[str, Any]) -> None:
-    p = state_path()
+def save_state(state: Dict[str, Any], path: Optional[pathlib.Path] = None) -> None:
+    p = path or state_path()
+    tmp = p.parent / f".{p.name}.{os.getpid()}.tmp"
+    payload = json.dumps(state, indent=2)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        for attempt in range(3):
+            try:
+                os.replace(tmp, p)
+                return
+            except PermissionError:
+                if attempt == 2:
+                    raise
+                time.sleep(0.05)
     except OSError:
-        pass
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
+def should_skip_throttled(
+    interval_minutes: int, state: Dict[str, Any], now: Optional[float] = None
+) -> bool:
+    current = time.time() if now is None else now
+    try:
+        last_sync = float(state.get("last_sync_ts", 0))
+    except (ValueError, TypeError):
+        return False
+    return last_sync > 0 and (current - last_sync) < interval_minutes * 60
 
 
 def _safe_int(value: Any) -> int:
@@ -708,10 +747,9 @@ def run_once(args: argparse.Namespace, cfg: Dict[str, Any]) -> int:
         5, int(args.interval_minutes or cfg.get("interval_minutes", DEFAULT_INTERVAL_MINUTES))
     )
 
-    if args.hook:
+    if args.hook or args.daemon:
         st = load_state()
-        last_sync = float(st.get("last_sync_ts", 0))
-        if time.time() - last_sync < interval_minutes * 60:
+        if should_skip_throttled(interval_minutes, st):
             if args.verbose:
                 print("[skip] throttled by interval_minutes", file=sys.stderr)
             return 0
@@ -837,10 +875,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.daemon:
         signal.signal(signal.SIGINT, _handle_stop)
         signal.signal(signal.SIGTERM, _handle_stop)
-        interval_minutes = max(
-            5, int(args.interval_minutes or cfg.get("interval_minutes", DEFAULT_INTERVAL_MINUTES))
-        )
+        if hasattr(signal, "SIGBREAK"):
+            signal.signal(signal.SIGBREAK, _handle_stop)
         while not _STOP_REQUESTED:
+            cfg = load_config(pathlib.Path(args.config) if args.config else None)
+            interval_minutes = max(
+                5, int(args.interval_minutes or cfg.get("interval_minutes", DEFAULT_INTERVAL_MINUTES))
+            )
             run_once(args, cfg)
             slept = 0
             target = interval_minutes * 60

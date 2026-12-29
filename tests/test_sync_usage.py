@@ -2,11 +2,13 @@
 """Unit tests for sync_usage.py (stdlib unittest, no external deps)."""
 
 import json
+import os
 import pathlib
 import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
 import sync_usage  # noqa: E402
@@ -229,6 +231,49 @@ class SyncUsageTests(unittest.TestCase):
             self.assertEqual(row["requests"], 2)
             self.assertEqual(row["input"], 200)
             self.assertEqual(row["output"], 100)
+
+    def test_load_config_windows_appdata_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = pathlib.Path(tmp) / "home"
+            fake_appdata = pathlib.Path(tmp) / "appdata"
+            cfg_dir = fake_appdata / "ai-usage-tracker"
+            cfg_dir.mkdir(parents=True)
+            (cfg_dir / "config.json").write_text(
+                json.dumps({"url": "https://win.example.com", "interval_minutes": 15}),
+                encoding="utf-8",
+            )
+            with (
+                mock.patch.object(pathlib.Path, "home", return_value=fake_home),
+                mock.patch.dict(os.environ, {"APPDATA": str(fake_appdata)}, clear=False),
+            ):
+                cfg = sync_usage.load_config()
+            self.assertEqual(cfg.get("url"), "https://win.example.com")
+            self.assertEqual(cfg.get("interval_minutes"), 15)
+
+    def test_save_state_atomic_and_retries_permission_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_file = pathlib.Path(tmp) / "state.json"
+            real_replace = os.replace
+            calls = {"count": 0}
+
+            def flaky_replace(src: os.PathLike[str] | str, dst: os.PathLike[str] | str) -> None:
+                calls["count"] += 1
+                if calls["count"] == 1:
+                    raise PermissionError("Windows sharing violation")
+                real_replace(src, dst)
+
+            with mock.patch("os.replace", side_effect=flaky_replace):
+                sync_usage.save_state({"last_sync_ts": 123.0}, path=state_file)
+
+            self.assertEqual(calls["count"], 2)
+            self.assertEqual(json.loads(state_file.read_text(encoding="utf-8")), {"last_sync_ts": 123.0})
+            leftovers = list(pathlib.Path(tmp).glob("*.tmp"))
+            self.assertEqual(leftovers, [])
+
+    def test_should_skip_throttled(self) -> None:
+        self.assertTrue(sync_usage.should_skip_throttled(60, {"last_sync_ts": 1000.0}, now=1000.0 + 1800))
+        self.assertFalse(sync_usage.should_skip_throttled(60, {"last_sync_ts": 1000.0}, now=1000.0 + 3600))
+        self.assertFalse(sync_usage.should_skip_throttled(60, {}, now=1000.0))
 
 
 if __name__ == "__main__":

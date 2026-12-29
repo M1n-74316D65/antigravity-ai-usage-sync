@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import pathlib
 import platform
@@ -22,6 +23,7 @@ import sqlite3
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -138,7 +140,7 @@ def _safe_float(value: Any) -> float:
         return 0.0
     try:
         n = float(value)
-        return n if n > 0 else 0.0
+        return n if math.isfinite(n) and n > 0 else 0.0
     except (ValueError, TypeError):
         return 0.0
 
@@ -146,24 +148,35 @@ def _safe_float(value: Any) -> float:
 def _normalize_day(value: Any, fallback_ts: Optional[float] = None) -> Optional[str]:
     if isinstance(value, str):
         s = value.strip()
-        if DATE_RE.match(s[:10]):
-            return s[:10]
+        if len(s) == 10 and DATE_RE.match(s):
+            try:
+                dt.date.fromisoformat(s)
+                return s
+            except ValueError:
+                return None
         try:
             parsed = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
-            return parsed.astimezone().strftime("%Y-%m-%d")
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            return parsed.astimezone(dt.timezone.utc).strftime("%Y-%m-%d")
         except ValueError:
             pass
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
         ts = float(value)
-        # Heuristic: milliseconds vs seconds
-        if ts > 1_000_000_000_000:
-            ts /= 1000.0
-        if 1_000_000_000 <= ts <= 4_102_444_800:
-            return dt.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+        if math.isfinite(ts):
+            # Heuristic: milliseconds vs seconds
+            if ts > 1_000_000_000_000:
+                ts /= 1000.0
+            if 1_000_000_000 <= ts <= 4_102_444_800:
+                return dt.datetime.fromtimestamp(ts, tz=dt.timezone.utc).strftime("%Y-%m-%d")
 
     if fallback_ts is not None:
-        return dt.datetime.fromtimestamp(fallback_ts).strftime("%Y-%m-%d")
+        return dt.datetime.fromtimestamp(fallback_ts, tz=dt.timezone.utc).strftime("%Y-%m-%d")
     return None
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    return text.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore")
 
 
 def _normalize_model(prefix: str, raw_model: Any) -> str:
@@ -175,7 +188,7 @@ def _normalize_model(prefix: str, raw_model: Any) -> str:
         m = "unknown"
     if not m.startswith(f"{prefix}/"):
         m = f"{prefix}/{m}"
-    return m[:MAX_MODEL_LEN]
+    return _truncate_utf8(m, MAX_MODEL_LEN)
 
 
 def _pick_first(mapping: Dict[str, Any], keys: Iterable[str]) -> Any:
@@ -319,7 +332,7 @@ class Aggregator:
                 return
             self.seen_ids.add(dedup_key)
 
-        model = model[:MAX_MODEL_LEN].strip() or "unknown"
+        model = _truncate_utf8(model.strip(), MAX_MODEL_LEN) or "unknown"
         key = (day, model)
         if key not in self.buckets:
             self.buckets[key] = {
@@ -541,7 +554,7 @@ def collect_usage(
     base = home or pathlib.Path.home()
     cutoff_day: Optional[str] = None
     if days and days > 0:
-        cutoff_day = (dt.date.today() - dt.timedelta(days=days - 1)).isoformat()
+        cutoff_day = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=days - 1)).isoformat()
 
     agg = Aggregator(cutoff_day=cutoff_day)
     stats = {"files_scanned": 0, "records_extracted": 0}
@@ -592,13 +605,31 @@ def collect_usage(
     return rows, stats
 
 
+def validate_url(url: str) -> str:
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Invalid tracker URL (must be http:// or https://): {url}")
+    return url.strip()
+
+
+def validate_token_format(token: str) -> bool:
+    if "." not in token:
+        return False
+    acc_id, secret = token.split(".", 1)
+    return acc_id.isdigit() and bool(secret)
+
+
 def build_payload(source: str, rows: List[Dict[str, Any]]) -> bytes:
     payload = {"source": source, "rows": rows}
     data = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     if len(data) > MAX_PAYLOAD_BYTES:
         # Trim oldest rows until under 8 MiB limit
         lo, hi = 0, len(rows)
-        best = b'{"source":"' + source.encode("utf-8") + b'","rows":[]}'
+        best = json.dumps(
+            {"source": source, "rows": []},
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
         while lo <= hi:
             mid = (lo + hi) // 2
             cand = json.dumps(
@@ -616,7 +647,8 @@ def build_payload(source: str, rows: List[Dict[str, Any]]) -> bytes:
 
 
 def post_ingest(url: str, token: str, payload_bytes: bytes, timeout: int = 15) -> Dict[str, Any]:
-    endpoint = url.rstrip("/") + "/api/ingest"
+    validated = validate_url(url)
+    endpoint = validated.rstrip("/") + "/api/ingest"
     req = urllib.request.Request(
         endpoint,
         data=payload_bytes,
@@ -629,7 +661,7 @@ def post_ingest(url: str, token: str, payload_bytes: bytes, timeout: int = 15) -
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         body = resp.read().decode("utf-8", errors="replace")
-        if resp.status != 200:
+        if not (200 <= resp.status < 300):
             raise RuntimeError(f"HTTP {resp.status}: {body[:200]}")
         parsed = json.loads(body) if body else {}
         return parsed if isinstance(parsed, dict) else {"raw": body[:200]}
@@ -670,7 +702,7 @@ def run_once(args: argparse.Namespace, cfg: Dict[str, Any]) -> int:
             "payload_bytes": len(payload_bytes),
             "rows": rows,
         }
-        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        print(json.dumps(summary, indent=2, ensure_ascii=True))
         return 0
 
     if not rows:
@@ -691,9 +723,19 @@ def run_once(args: argparse.Namespace, cfg: Dict[str, Any]) -> int:
         print(f"[error] {msg}", file=sys.stderr)
         return 0 if args.hook else 2
 
+    if not validate_token_format(token):
+        print("[error] Invalid push token format (expected <numeric_id>.<secret>).", file=sys.stderr)
+        return 0 if args.hook else 2
+
     try:
         resp = post_ingest(url, token, payload_bytes)
-    except (urllib.error.URLError, urllib.error.HTTPError, RuntimeError, json.JSONDecodeError) as exc:
+    except (
+        ValueError,
+        urllib.error.URLError,
+        urllib.error.HTTPError,
+        RuntimeError,
+        json.JSONDecodeError,
+    ) as exc:
         print(f"[error] failed to POST {url.rstrip('/')}/api/ingest: {exc}", file=sys.stderr)
         return 0 if args.hook else 1
 
@@ -705,7 +747,7 @@ def run_once(args: argparse.Namespace, cfg: Dict[str, Any]) -> int:
     save_state(st)
 
     if not args.hook:
-        print(json.dumps(resp, ensure_ascii=False))
+        print(json.dumps(resp, ensure_ascii=True))
     elif args.verbose:
         print(f"[ok] synced {resp.get('rows', len(rows))} rows", file=sys.stderr)
     return 0
@@ -751,6 +793,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except Exception:
+                pass
     args = parse_args(argv)
     cfg = load_config(pathlib.Path(args.config) if args.config else None)
 

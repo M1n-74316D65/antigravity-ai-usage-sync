@@ -1,0 +1,27 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "ai-usage-sync",
+  "displayName": "AI Usage Sync",
+  "version": "0.1.0",
+  "description": "Sincroniza métricas agregadas diarias de uso de tokens (Antigravity, Hermes y Mistral Vibe) hacia Dukko/ai-usage-tracker en modo solo lectura.",
+  "suggestedPrompts": [
+    "Ejecuta una prueba dry-run de /usage-sync y muéstrame las filas agregadas",
+    "Sincroniza mi consumo diario de tokens con /usage-sync",
+    "Explícame cómo configurar el token y la tarea programada en Windows 11"
+  ],
+  "author": {
+    "name": "David Mato Gagino",
+    "url": "https://m1n.land"
+  },
+  "homepage": "https://github.com/M1n-74316D65/antigravity-ai-usage-sync",
+  "repository": "https://github.com/M1n-74316D65/antigravity-ai-usage-sync",
+  "license": "MIT",
+  "keywords": [
+    "tokens",
+    "usage",
+    "tracker",
+    "metrics",
+    "analytics",
+    "opencode"
+  ]
+}

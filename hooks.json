@@ -1,0 +1,11 @@
+{
+  "usage-sync-on-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/hook_launcher.js --hook",
+        "timeout": 20
+      }
+    ]
+  }
+}

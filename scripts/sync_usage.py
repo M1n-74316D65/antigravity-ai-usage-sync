@@ -27,7 +27,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-DEFAULT_URL = "https://tokens-m1n.exe.xyz"
+DEFAULT_URL = "http://127.0.0.1:8080"
 DEFAULT_INTERVAL_MINUTES = 60
 DEFAULT_DAYS = 30
 MAX_ROWS = 100_000

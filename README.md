@@ -1,6 +1,6 @@
 # AI Usage Sync (Plugin para Google Antigravity)
 
-Plugin oficial para **Google Antigravity** (App, CLI e IDE) que lee en modo **solo lectura** el consumo diario de tokens de Antigravity (y opcionalmente **Hermes** / **Mistral Vibe**) y envía únicamente métricas numéricas agregadas al endpoint `POST /api/ingest` de [`Dukko/ai-usage-tracker`](https://github.com/Dukko/ai-usage-tracker) `v0.1.1` (por defecto `https://tokens-m1n.exe.xyz`).
+Plugin oficial para **Google Antigravity** (App, CLI e IDE) que lee en modo **solo lectura** el consumo diario de tokens de Antigravity (y opcionalmente **Hermes** / **Mistral Vibe**) y envía únicamente métricas numéricas agregadas al endpoint `POST /api/ingest` de [`Dukko/ai-usage-tracker`](https://github.com/Dukko/ai-usage-tracker) `v0.1.1` (por defecto `http://127.0.0.1:8080`, configurable vía `TRACKER_URL` o `config.json`).
 
 Multiplataforma con soporte prioritario para **Windows 11**, además de macOS y Linux. **Sin dependencias externas**: usa solo la librería estándar de Python 3 (`sqlite3`, `json`, `urllib.request`) y un lanzador mínimo de Node.js para hooks.
 
@@ -32,9 +32,9 @@ ai-usage-sync/
 - **Sin prompts ni respuestas**: extrae únicamente fecha (`YYYY-MM-DD`), nombre de modelo y contadores numéricos (`input`, `output`, `cache_read`, `cache_write`, `requests`, `cost_usd`). Nunca envía ni registra texto de conversación.
 - **Sin secretos en el repo**: el push token se lee en tiempo de ejecución desde `TRACKER_PUSH_TOKEN` o desde `~/.config/ai-usage-tracker/token` (en Windows también `%APPDATA%\ai-usage-tracker\token`).
 
-## 1. Crear el push token en `tokens-m1n`
+## 1. Crear el push token en tu instancia de `ai-usage-tracker`
 
-1. Abre `https://tokens-m1n.exe.xyz` e inicia sesión.
+1. Abre `https://usage.example.com` e inicia sesión.
 2. Crea una cuenta **Local tool (push) → OpenCode** **separada por cada máquina** (importante porque `SaveResult` sobrescribe por `(account_id, day, model)`).
 3. Copia el token con formato `<id>.<secret>`.
 
@@ -88,7 +88,7 @@ Opcionalmente crea `~/.config/ai-usage-tracker/config.json` (en Windows 11 tambi
 
 ```json
 {
-  "url": "https://tokens-m1n.exe.xyz",
+  "url": "https://usage.example.com",
   "source": "antigravity-win11",
   "days": 30,
   "interval_minutes": 60,

@@ -2,7 +2,7 @@
 
 Plugin oficial para **Google Antigravity** (App, CLI e IDE) que lee en modo **solo lectura** el consumo diario de tokens de Antigravity (y opcionalmente **Hermes** / **Mistral Vibe**) y envía únicamente métricas numéricas agregadas al endpoint `POST /api/ingest` de [`Dukko/ai-usage-tracker`](https://github.com/Dukko/ai-usage-tracker) `v0.1.1` (por defecto `https://tokens-m1n.exe.xyz`).
 
-Multiplataforma con soporte prioritario para **Windows 11**, además de macOS y Linux. **Sin dependencias externas**: usa solo la librería estándar de Python 3 (`sqlite3`, `json`, `urllib.request`) y un lanzador mínimo de Node.js para hooks y sidecar.
+Multiplataforma con soporte prioritario para **Windows 11**, además de macOS y Linux. **Sin dependencias externas**: usa solo la librería estándar de Python 3 (`sqlite3`, `json`, `urllib.request`) y un lanzador mínimo de Node.js para hooks.
 
 ## Formato oficial implementado
 
@@ -15,9 +15,6 @@ ai-usage-sync/
 ├── skills/
 │   └── usage-sync/
 │       └── SKILL.md                    # Skill invocable con /usage-sync
-├── sidecars/
-│   └── usage-sync-daemon/
-│       └── sidecar.json                # Sidecar de segundo plano (Antigravity App, global)
 ├── scripts/
 │   ├── sync_usage.py                   # CLI en Python stdlib (solo lectura)
 │   ├── hook_launcher.js                # Lanzador multiplataforma para Windows/macOS/Linux
@@ -65,7 +62,7 @@ Clona o copia el contenido del repositorio en la ruta global de plugins de Antig
   git clone https://github.com/M1n-74316D65/antigravity-ai-usage-sync.git ~/.gemini/config/plugins/ai-usage-sync
   ```
 
-> **Nota sobre sidecars**: el componente `sidecars/usage-sync-daemon/sidecar.json` solo se ejecuta en **Antigravity App** para plugins instalados a nivel global (`~/.gemini/config/plugins/`). Además, como el sidecar declara `args`, Antigravity instala el plugin **deshabilitado por defecto** hasta que lo habilites en la sección **Customizations / Plugins**. En CLI o plugins de workspace (`.agents/plugins/`), siguen funcionando la skill `/usage-sync`, el hook `Stop` y el CLI directo.
+> **Nota**: el plugin se instala **habilitado por defecto** y sincroniza automáticamente en **Antigravity IDE**, **`agy` CLI** y **Antigravity App** mediante el hook `Stop` (en segundo plano y sin bloquear turnos).
 
 ## 3. Configurar URL, etiqueta y token
 

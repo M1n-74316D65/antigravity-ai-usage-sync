@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- Usage bars (high contrast, centered with ~10% margin) -->
+  <rect x="24" y="68" width="16" height="32" rx="4" fill="#3B82F6"/>
+  <rect x="48" y="48" width="16" height="52" rx="4" fill="#2563EB"/>
+  <rect x="72" y="34" width="16" height="66" rx="4" fill="#1D4ED8"/>
+  <!-- Sync arc with arrow -->
+  <path d="M96 42a34 34 0 0 1-58 34" stroke="#10B981" stroke-width="6" stroke-linecap="round" opacity="0.25"/>
+  <path d="M26 52A40 40 0 0 1 94 28" stroke="#10B981" stroke-width="7" stroke-linecap="round"/>
+  <path d="M84 22l12 6-5 12" stroke="#10B981" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Subtle baseline -->
+  <rect x="18" y="102" width="92" height="5" rx="2.5" fill="#64748B" opacity="0.65"/>
+</svg>

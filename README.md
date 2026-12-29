@@ -65,7 +65,7 @@ Clona o copia el contenido del repositorio en la ruta global de plugins de Antig
   git clone https://github.com/M1n-74316D65/antigravity-ai-usage-sync.git ~/.gemini/config/plugins/ai-usage-sync
   ```
 
-> **Nota sobre sidecars**: el componente `sidecars/usage-sync-daemon/sidecar.json` solo se ejecuta en **Antigravity App** para plugins instalados a nivel global (`~/.gemini/config/plugins/`). En CLI o plugins de workspace (`.agents/plugins/`), siguen funcionando la skill `/usage-sync`, el hook `Stop` y el CLI directo.
+> **Nota sobre sidecars**: el componente `sidecars/usage-sync-daemon/sidecar.json` solo se ejecuta en **Antigravity App** para plugins instalados a nivel global (`~/.gemini/config/plugins/`). Además, como el sidecar declara `args`, Antigravity instala el plugin **deshabilitado por defecto** hasta que lo habilites en la sección **Customizations / Plugins**. En CLI o plugins de workspace (`.agents/plugins/`), siguen funcionando la skill `/usage-sync`, el hook `Stop` y el CLI directo.
 
 ## 3. Configurar URL, etiqueta y token
 
@@ -87,7 +87,7 @@ Guarda el token fuera del repositorio (recomendado):
   chmod 600 ~/.config/ai-usage-tracker/token
   ```
 
-Opcionalmente crea `~/.config/ai-usage-tracker/config.json` para personalizar opciones sin pasar flags:
+Opcionalmente crea `~/.config/ai-usage-tracker/config.json` (en Windows 11 también se admite `%APPDATA%\ai-usage-tracker\config.json` como respaldo, al igual que con `token`) para personalizar opciones sin pasar flags:
 
 ```json
 {
@@ -136,8 +136,8 @@ Unregister-ScheduledTask -TaskName "AntigravityAIUsageSync" -Confirm:$false
 ## Fuentes locales analizadas
 
 - Antigravity (siempre activas, en solo lectura):
-  - `~/.gemini/antigravity/conversations/*.db` (y variantes `antigravity-cli`, `antigravity-ide`)
-  - `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` (y variantes `antigravity-cli`, `antigravity-ide`)
+  - `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` (**fuente principal**: entradas `PLANNER_RESPONSE`; también variantes `antigravity-cli`, `antigravity-ide`)
+  - `~/.gemini/antigravity/conversations/*.db` (se escanea en solo lectura si está presente; variantes `antigravity-cli`, `antigravity-ide`)
 - Opcionales (`--include-optional` o `"include_optional": true`):
   - `~/.hermes`
   - `~/.vibe`

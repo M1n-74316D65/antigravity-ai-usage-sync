@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Registra una tarea programada en Windows 11 Task Scheduler para ejecutar
   sync_usage.py periódicamente en segundo plano con los privilegios del usuario.
@@ -9,6 +9,7 @@
   powershell -ExecutionPolicy Bypass -File scripts\install-windows-task.ps1 -IntervalMinutes 30 -IncludeOptional
 #>
 param(
+  [ValidateRange(5, 1440)]
   [int]$IntervalMinutes = 60,
   [string]$TaskName = "AntigravityAIUsageSync",
   [switch]$IncludeOptional
@@ -22,19 +23,20 @@ if (-not (Test-Path $SyncScript)) {
   throw "No se encontró sync_usage.py en $SyncScript"
 }
 
-$PythonCmd = Get-Command pythonw -ErrorAction SilentlyContinue
-if (-not $PythonCmd) {
-  $PythonCmd = Get-Command python -ErrorAction SilentlyContinue
-}
-if (-not $PythonCmd) {
-  $PythonCmd = Get-Command py -ErrorAction SilentlyContinue
+$PythonCmd = $null
+foreach ($candidate in @("pythonw", "pyw", "python", "py")) {
+  $found = Get-Command $candidate -ErrorAction SilentlyContinue
+  if ($found) {
+    $PythonCmd = $found
+    break
+  }
 }
 if (-not $PythonCmd) {
   throw "Python 3 no está disponible en PATH. Instálalo desde python.org o Microsoft Store."
 }
 
 $ArgsList = @()
-if ($PythonCmd.Name -eq "py.exe" -or $PythonCmd.Name -eq "py") {
+if ($PythonCmd.Name -in @("py.exe", "py", "pyw.exe", "pyw")) {
   $ArgsList += "-3"
 }
 $ArgsList += "`"$SyncScript`""

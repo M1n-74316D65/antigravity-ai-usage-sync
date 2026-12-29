@@ -3,6 +3,7 @@
   "name": "ai-usage-sync",
   "displayName": "AI Usage Sync",
   "version": "0.1.0",
+  "logo": "assets/logo.svg",
   "description": "Sincroniza métricas agregadas diarias de uso de tokens (Antigravity, Hermes y Mistral Vibe) hacia Dukko/ai-usage-tracker en modo solo lectura.",
   "suggestedPrompts": [
     "Ejecuta una prueba dry-run de /usage-sync y muéstrame las filas agregadas",

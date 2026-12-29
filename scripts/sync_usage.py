@@ -204,6 +204,7 @@ def _extract_usage_from_dict(
     fallback_ts: float,
     parent_model: Optional[str] = None,
     parent_day: Optional[str] = None,
+    source_scope: Optional[str] = None,
 ) -> Optional[Tuple[str, str, int, int, int, int, int, float, Optional[str]]]:
     """Extract strictly numeric usage counters from a JSON object (no text content)."""
     usage_obj: Optional[Dict[str, Any]] = None
@@ -297,10 +298,20 @@ def _extract_usage_from_dict(
         return None
 
     model = _normalize_model(prefix, raw_model)
-    dedup_id = _pick_first(
-        obj, ("responseId", "response_id", "message_id", "messageId", "request_id", "id")
+    global_id = _pick_first(
+        obj, ("responseId", "response_id", "message_id", "messageId", "request_id")
     )
-    dedup_key = f"{prefix}:{dedup_id}" if isinstance(dedup_id, (str, int)) and str(dedup_id) else None
+    if isinstance(global_id, (str, int)) and not isinstance(global_id, bool) and str(global_id):
+        dedup_key: Optional[str] = f"{prefix}:{global_id}"
+    else:
+        local_id = _pick_first(obj, ("step_index", "stepIndex", "id"))
+        if isinstance(local_id, (str, int)) and not isinstance(local_id, bool) and str(local_id) != "":
+            if source_scope:
+                dedup_key = f"{prefix}:{source_scope}:{local_id}"
+            else:
+                dedup_key = f"{prefix}:{local_id}"
+        else:
+            dedup_key = None
 
     return (day, model, inp_i, out_i, cr_i, cw_i, max(req_i, 1), cost_f, dedup_key)
 
@@ -357,7 +368,13 @@ class Aggregator:
         return [self.buckets[k] for k in sorted(self.buckets.keys())]
 
 
-def scan_jsonl_file(path: pathlib.Path, prefix: str, agg: Aggregator, verbose: bool = False) -> int:
+def scan_jsonl_file(
+    path: pathlib.Path,
+    prefix: str,
+    agg: Aggregator,
+    verbose: bool = False,
+    source_scope: Optional[str] = None,
+) -> int:
     count = 0
     try:
         fallback_ts = path.stat().st_mtime
@@ -372,7 +389,9 @@ def scan_jsonl_file(path: pathlib.Path, prefix: str, agg: Aggregator, verbose: b
                     continue
                 if not isinstance(obj, dict):
                     continue
-                extracted = _extract_usage_from_dict(obj, prefix, fallback_ts)
+                extracted = _extract_usage_from_dict(
+                    obj, prefix, fallback_ts, source_scope=source_scope
+                )
                 if extracted is not None:
                     agg.add(*extracted)
                     count += 1
@@ -495,7 +514,12 @@ def scan_sqlite_db(path: pathlib.Path, prefix: str, agg: Aggregator, verbose: bo
                 try:
                     for row in cur.execute(f'SELECT {select_sql} FROM "{safe_table}"'):
                         row_dict = dict(zip(selected_cols, row))
-                        extracted = _extract_usage_from_dict(row_dict, prefix, fallback_ts)
+                        extracted = _extract_usage_from_dict(
+                            row_dict,
+                            prefix,
+                            fallback_ts,
+                            source_scope=f"{path.name}:{table}",
+                        )
                         if extracted is not None:
                             agg.add(*extracted)
                             count += 1
@@ -532,7 +556,12 @@ def scan_sqlite_db(path: pathlib.Path, prefix: str, agg: Aggregator, verbose: bo
                                 continue
                             if isinstance(parsed, dict):
                                 extracted = _extract_usage_from_dict(
-                                    parsed, prefix, fallback_ts, p_model, p_day
+                                    parsed,
+                                    prefix,
+                                    fallback_ts,
+                                    p_model,
+                                    p_day,
+                                    source_scope=f"{path.name}:{table}",
                                 )
                                 if extracted is not None:
                                     agg.add(*extracted)
@@ -574,7 +603,10 @@ def collect_usage(
         if brain_dir.is_dir():
             for log_path in sorted(brain_dir.glob("*/.system_generated/logs/transcript.jsonl")):
                 stats["files_scanned"] += 1
-                stats["records_extracted"] += scan_jsonl_file(log_path, "antigravity", agg, verbose)
+                conv_scope = log_path.parent.parent.parent.name
+                stats["records_extracted"] += scan_jsonl_file(
+                    log_path, "antigravity", agg, verbose, source_scope=conv_scope
+                )
 
     if include_optional:
         optional_roots = [

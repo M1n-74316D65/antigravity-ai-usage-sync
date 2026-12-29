@@ -161,6 +161,75 @@ class SyncUsageTests(unittest.TestCase):
         self.assertFalse(sync_usage.validate_token_format("badtoken"))
         self.assertFalse(sync_usage.validate_token_format("abc.secret"))
 
+    def test_real_antigravity_transcript_schema_and_step_dedup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            line_usage = {
+                "step_index": 2,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "created_at": "2026-12-29T17:14:44Z",
+                "model": "gemini-4-neon-medium",
+                "input_tokens": 1000,
+                "cache_read_tokens": 200,
+                "output_tokens": 150,
+            }
+            line_generic = {
+                "step_index": 3,
+                "source": "MODEL",
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-29T17:14:45Z",
+                "content": "tool output without tokens",
+            }
+            for conv_id, lines in (
+                ("conv-a", [line_usage, line_usage, line_generic]),
+                ("conv-b", [line_usage]),
+            ):
+                log_dir = (
+                    home / ".gemini" / "antigravity" / "brain" / conv_id / ".system_generated" / "logs"
+                )
+                log_dir.mkdir(parents=True)
+                (log_dir / "transcript.jsonl").write_text(
+                    "\n".join(json.dumps(x) for x in lines), encoding="utf-8"
+                )
+
+            rows, _ = sync_usage.collect_usage(home=home, days=0)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["day"], "2026-12-29")
+            self.assertEqual(row["model"], "antigravity/gemini-4-neon-medium")
+            self.assertEqual(row["requests"], 2)
+            self.assertEqual(row["input"], 2000)
+            self.assertEqual(row["output"], 300)
+            self.assertEqual(row["cache_read"], 400)
+
+    def test_sqlite_cross_db_id_does_not_collide(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            conv_dir = home / ".gemini" / "antigravity" / "conversations"
+            conv_dir.mkdir(parents=True)
+            for db_name in ("conv1.db", "conv2.db"):
+                conn = sqlite3.connect(conv_dir / db_name)
+                conn.execute(
+                    "CREATE TABLE messages (id INT, model TEXT, timestamp TEXT, "
+                    "input_tokens INT, output_tokens INT)"
+                )
+                conn.execute(
+                    "INSERT INTO messages VALUES (?, ?, ?, ?, ?)",
+                    (1, "gemini-2.5-pro", "2026-12-29T10:00:00Z", 100, 50),
+                )
+                conn.commit()
+                conn.close()
+
+            rows, _ = sync_usage.collect_usage(home=home, days=0)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["requests"], 2)
+            self.assertEqual(row["input"], 200)
+            self.assertEqual(row["output"], 100)
+
 
 if __name__ == "__main__":
     unittest.main()
